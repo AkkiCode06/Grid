@@ -86,7 +86,7 @@ struct StatsView: View {
                     .font(.gilroy(11, .bold)).kerning(2)
                     .foregroundStyle(Theme.textTertiary)
                 Spacer()
-                Text("\(stats.activeDayCount) days")
+                Text("^[\(stats.activeDayCount) day](inflect: true)")
                     .font(.gilroy(11, .bold))
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -204,7 +204,7 @@ struct StatsView: View {
                 }
             }
             if let next = Achievements.next(finishedSessions: stats.finishedCount) {
-                Text("Next: \(next.name) at \(next.sessions) sessions — \(next.sessions - stats.finishedCount) to go.")
+                Text("Next: \(next.name) at ^[\(next.sessions) finished session](inflect: true) — \(next.sessions - stats.finishedCount) to go.")
                     .font(.gilroy(11, .medium))
                     .foregroundStyle(Theme.textTertiary)
             }

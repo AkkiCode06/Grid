@@ -14,6 +14,11 @@ enum AppConfig {
         Set(proProductIDs + [fullUnlockProductID])
     }
 
+    /// Paywall legal links (App Review guideline 3.1.2 requires both).
+    static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
+    /// TODO: set to the hosted privacy policy — the link stays hidden until then.
+    static let privacyURL: URL? = nil
+
     /// Grace period after leaving the app before the yellow flag drops.
     static let flagGraceSeconds: TimeInterval = 20
 

@@ -129,12 +129,11 @@ struct PassStudioView: View {
     /// Approximate on-card position of each part, so zoom centres on it.
     static func anchor(for part: PassPart?) -> UnitPoint {
         switch part {
-        case .bigPrint: return UnitPoint(x: 0.5, y: 0.42)
-        case .script: return UnitPoint(x: 0.55, y: 0.52)
-        case .year: return UnitPoint(x: 0.85, y: 0.18)
-        case .detailsStrip: return UnitPoint(x: 0.5, y: 0.60)
-        case .track: return UnitPoint(x: 0.22, y: 0.82)
-        case .event: return UnitPoint(x: 0.55, y: 0.82)
+        case .headline: return UnitPoint(x: 0.8, y: 0.12)
+        case .details: return UnitPoint(x: 0.4, y: 0.6)
+        case .track: return UnitPoint(x: 0.12, y: 0.84)
+        case .event: return UnitPoint(x: 0.3, y: 0.84)
+        case .sticker: return UnitPoint(x: 0.88, y: 0.88)
         case .card, .none: return .center
         }
     }
@@ -197,12 +196,9 @@ struct PartEditorPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if part.editsText { textEditor }
-                    if part.editsFontAndSize {
-                        fontEditor
-                        sizeEditor
-                    }
-                    colorEditor
+                    if part.editsColor { colorEditor }
                     if part == .card { textureEditor }
+                    if part == .details { detailsEditor }
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
@@ -227,39 +223,23 @@ struct PartEditorPanel: View {
     }
 
     @ViewBuilder
-    private var fontEditor: some View {
-        editorLabel("FONT")
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(PassFont.allCases, id: \.self) { font in
-                    let selected = fontBinding.wrappedValue == font
-                    Button {
-                        Haptics.impact(.light)
-                        fontBinding.wrappedValue = font
-                    } label: {
-                        Text("Ag")
-                            .font(font.font(20))
-                            .frame(width: 52, height: 44)
-                            .background(
-                                selected ? Theme.raceRed.opacity(0.25) : .white.opacity(0.06),
-                                in: RoundedRectangle(cornerRadius: 10)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(selected ? Theme.raceRed : .clear, lineWidth: 1.5)
-                            )
-                            .foregroundStyle(.white)
-                    }
-                }
+    private var detailsEditor: some View {
+        editorLabel("DATE")
+        Picker("Date", selection: $theme.dateStyle) {
+            ForEach(PassDateStyle.allCases, id: \.self) { style in
+                Text(style.label).tag(style)
             }
         }
-    }
-
-    @ViewBuilder
-    private var sizeEditor: some View {
-        editorLabel("SIZE")
-        Slider(value: sizeBinding, in: 0.6...1.4)
-            .tint(Theme.raceRed)
+        .pickerStyle(.segmented)
+        editorLabel("SHOW")
+        VStack(spacing: 0) {
+            Toggle("Session number", isOn: $theme.showSessionNumber)
+            Toggle("Barcode", isOn: $theme.showBarcode)
+            Toggle("Circuit outline", isOn: $theme.showTrackOutline)
+        }
+        .font(.gilroy(15, .semiBold))
+        .foregroundStyle(.white)
+        .tint(Theme.raceRed)
     }
 
     @ViewBuilder
@@ -346,28 +326,18 @@ struct PartEditorPanel: View {
 
     private var textBinding: Binding<String> {
         switch part {
-        case .bigPrint: return $theme.roleText
-        case .script: return $theme.scriptText
-        case .year: return $theme.yearText
+        case .headline: return $theme.headline
         case .event: return $theme.eventText
         default: return .constant("")
         }
     }
 
-    private var fontBinding: Binding<PassFont> {
-        part == .script ? $theme.scriptFont : $theme.roleFont
-    }
-
-    private var sizeBinding: Binding<Double> {
-        part == .script ? $theme.scriptScale : $theme.roleScale
-    }
-
     private var colorHexBinding: Binding<String> {
         switch part {
         case .card: return $theme.accentHex
-        case .script: return $theme.foilHex
+        case .sticker: return $theme.foilHex
         case .track: return $theme.trackHex
-        case .detailsStrip, .bigPrint, .year, .event: return $theme.inkHex
+        case .headline, .details, .event: return .constant("")
         }
     }
 }
@@ -375,6 +345,6 @@ struct PartEditorPanel: View {
 enum PassStudioPalette {
     static let all = [
         "FF8700", "E10A17", "1E5A46", "0A7E8C", "5D3FD3",
-        "D9B45B", "E8E9EC", "17171A", "10182B", "F5F5F7",
+        "1F6FEB", "E5006E", "D9B45B", "E8E9EC", "F5F5F7",
     ]
 }

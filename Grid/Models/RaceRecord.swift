@@ -18,6 +18,9 @@ final class RaceRecord {
     /// pit stop). The GRID equivalent of "times you almost checked a
     /// blocked app" — the headline distraction metric on the Stats screen.
     var flagCount: Int = 0
+    /// Championship result; 0 for DNFs and races from before points existed.
+    var finishPosition: Int = 0
+    var points: Int = 0
 
     init(driverName: String,
          circuitID: String,
@@ -46,10 +49,10 @@ final class RaceRecord {
     var result: RaceResult { RaceResult(rawValue: resultRaw) ?? .dnf }
 
     var totalLaps: Int {
-        max(1, Int((plannedSeconds / lapSeconds).rounded(.up)))
+        max(1, Int((plannedSeconds / lapSeconds).rounded()))
     }
 
     var completedLaps: Int {
-        min(totalLaps, Int(completedSeconds / lapSeconds))
+        result == .finished ? totalLaps : min(totalLaps, Int(completedSeconds / lapSeconds))
     }
 }

@@ -10,7 +10,7 @@ struct PassDetails: Hashable, Codable {
     var durationSeconds: TimeInterval
 
     var totalLaps: Int {
-        max(1, Int((durationSeconds / circuit.lapSeconds).rounded(.up)))
+        max(1, Int((durationSeconds / circuit.lapSeconds).rounded()))
     }
 
     var sessionLabel: String {

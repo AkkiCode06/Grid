@@ -80,15 +80,22 @@ final class StoreService {
 
     // MARK: - Entitlements
 
+    /// `currentEntitlements` is the source of truth: it drops expired,
+    /// refunded and revoked transactions, so access is revoked when it's empty.
     private func refreshEntitlements() async {
         var entitled = false
         for await entitlement in Transaction.currentEntitlements {
             if case .verified(let transaction) = entitlement,
-               AppConfig.unlockingProductIDs.contains(transaction.productID) {
+               AppConfig.unlockingProductIDs.contains(transaction.productID),
+               transaction.revocationDate == nil {
                 entitled = true
             }
         }
-        if entitled { grantFullAccess() }
+        if entitled {
+            grantFullAccess()
+        } else {
+            revokeFullAccess()
+        }
     }
 
     private func listenForTransactions() {
@@ -96,13 +103,22 @@ final class StoreService {
         updatesTask = Task { [weak self] in
             for await update in Transaction.updates {
                 if case .verified(let transaction) = update {
-                    if AppConfig.unlockingProductIDs.contains(transaction.productID) {
-                        await MainActor.run { self?.grantFullAccess() }
-                    }
                     await transaction.finish()
+                    if AppConfig.unlockingProductIDs.contains(transaction.productID) {
+                        await self?.refreshEntitlements()
+                    }
                 }
             }
         }
+    }
+
+    private func revokeFullAccess() {
+        #if DEBUG
+        // DEBUG access is driven by the Developer toggle, not the sandbox.
+        #else
+        hasFullAccess = false
+        UserDefaults.standard.set(false, forKey: "hasFullAccess")
+        #endif
     }
 
     private func grantFullAccess() {

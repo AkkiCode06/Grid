@@ -22,7 +22,7 @@ struct ActiveSessionSnapshot: Codable {
     var endDate: Date { startDate.addingTimeInterval(durationSeconds) }
 
     var totalLaps: Int {
-        max(1, Int((durationSeconds / lapSeconds).rounded(.up)))
+        max(1, Int((durationSeconds / lapSeconds).rounded()))
     }
 
     func currentLap(at date: Date = .now) -> Int {

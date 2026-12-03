@@ -31,37 +31,33 @@ enum PassDateStyle: String, Codable, CaseIterable {
 
 /// An individually-selectable region of the pass in Pass Studio.
 enum PassPart: String, CaseIterable, Identifiable {
-    case card          // card colour + texture
-    case bigPrint      // role text ("VIP")
-    case script        // flourish ("Guest")
-    case year
-    case detailsStrip  // ink colour of the info strip
-    case track         // track outline colour
-    case event         // event line text
+    case card       // livery colour + finish
+    case headline   // the line under the wordmark ("PADDOCK PASS")
+    case sticker    // holo sticker / highlight colour
+    case details    // which details print on the pass
+    case track      // circuit watermark colour
+    case event      // footer line text
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .card: return "Card"
-        case .bigPrint: return "Big Print"
-        case .script: return "Flourish"
-        case .year: return "Year"
-        case .detailsStrip: return "Info Strip"
+        case .headline: return "Headline"
+        case .sticker: return "Sticker"
+        case .details: return "Details"
         case .track: return "Track"
         case .event: return "Event Line"
         }
     }
 
-    var editsText: Bool {
-        switch self {
-        case .bigPrint, .script, .year, .event: return true
-        case .card, .detailsStrip, .track: return false
-        }
-    }
+    var editsText: Bool { self == .headline || self == .event }
 
-    var editsFontAndSize: Bool {
-        self == .bigPrint || self == .script
+    var editsColor: Bool {
+        switch self {
+        case .card, .sticker, .track: return true
+        case .headline, .details, .event: return false
+        }
     }
 }
 
@@ -70,7 +66,7 @@ enum PassTexture: String, Codable, CaseIterable {
     case matte
     case gloss
     case carbon
-    case holographic   // pro-only, radiant sheen
+    case holographic   // radiant sheen
 
     var label: String {
         switch self {
@@ -82,64 +78,56 @@ enum PassTexture: String, Codable, CaseIterable {
     }
 }
 
-/// A named Gilroy weight the user can assign to a text element.
-enum PassFont: String, Codable, CaseIterable {
-    case heavy, black, extraBold, bold, semiBold, medium, light, script
-
-    var label: String {
-        switch self {
-        case .script: return "Script"
-        default: return rawValue.capitalized
-        }
-    }
-
-    /// Returns a SwiftUI font at the given size. `.script` maps to Snell.
-    func font(_ size: CGFloat) -> Font {
-        switch self {
-        case .heavy: return .gilroy(size, .heavy)
-        case .black: return .gilroy(size, .black)
-        case .extraBold: return .gilroy(size, .extraBold)
-        case .bold: return .gilroy(size, .bold)
-        case .semiBold: return .gilroy(size, .semiBold)
-        case .medium: return .gilroy(size, .medium)
-        case .light: return .gilroy(size, .light)
-        case .script: return .custom("SnellRoundhand-Bold", size: size)
-        }
-    }
-}
-
-/// Everything the user can customise about their paddock pass. The pass
-/// stays on-theme (lanyard card, stripe bands, block print) but wording,
-/// colours, fonts, sizes, and texture are all theirs.
+/// Everything the user can customise about their paddock pass: a dark
+/// membership-style card lit by their livery colour.
 struct PassTheme: Codable, Equatable {
-    var accentHex: String = "FF8700"   // card colour (papaya default)
-    var inkHex: String = "17171A"      // print / details colour
-    var foilHex: String = "E8E9EC"     // script flourish colour
-    var trackHex: String = "17171A"    // track outline colour
-    var roleText: String = "VIP"
-    var scriptText: String = "Guest"
-    var yearText: String = PassTheme.currentYear
+    var accentHex: String = "E10A17"   // livery glow + slash
+    var foilHex: String = "E8E9EC"     // holo sticker tint
+    var trackHex: String = "FFFFFF"    // circuit watermark
+    var headline: String = "PADDOCK PASS"
     var eventText: String = "GRID FOCUS CHAMPIONSHIP"
 
-    // Per-element typography (multipliers on the card's base sizing).
-    var roleFont: PassFont = .black
-    var roleScale: Double = 1.0
-    var scriptFont: PassFont = .script
-    var scriptScale: Double = 1.0
-
-    var texture: PassTexture = .matte
+    var texture: PassTexture = .gloss
 
     var dateStyle: PassDateStyle = .dateAndTime
     var showBarcode: Bool = true
     var showTrackOutline: Bool = true
     var showSessionNumber: Bool = true
 
-    static let currentYear = String(Calendar.current.component(.year, from: .now))
-
     var accent: Color { Color(hex: accentHex) }
-    var ink: Color { Color(hex: inkHex) }
     var foil: Color { Color(hex: foilHex) }
     var track: Color { Color(hex: trackHex) }
+
+    /// Colour for accent-printed text and the glow. Very dark liveries
+    /// (Midnight, Onyx) would vanish on the black card, so they borrow the
+    /// foil colour instead.
+    var highlight: Color {
+        Self.luminance(accentHex) > 0.08 ? accent : foil
+    }
+
+    /// The livery as printed big on near-black screens. Dark paints (navy,
+    /// forest green, maroon, black) switch to their foil, or white if a custom
+    /// pass has both dark.
+    var vivid: Color {
+        let bright = [accentHex, foilHex].first { Self.brightness($0) > 0.6 }
+        return Color(hex: bright ?? "FFFFFF")
+    }
+
+    /// Strongest channel, 0...1: a vivid red counts as bright, maroon doesn't.
+    private static func brightness(_ hex: String) -> Double {
+        var value: UInt64 = 0
+        Scanner(string: hex).scanHexInt64(&value)
+        return Double(max((value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF)) / 255
+    }
+
+    static func luminance(_ hex: String) -> Double {
+        var value: UInt64 = 0
+        Scanner(string: hex).scanHexInt64(&value)
+        let r = Double((value >> 16) & 0xFF) / 255
+        let g = Double((value >> 8) & 0xFF) / 255
+        let b = Double(value & 0xFF) / 255
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
 }
 
 @Observable
@@ -150,26 +138,38 @@ final class PassThemeStore {
         didSet { save() }
     }
 
-    private static let key = "passTheme"
+    /// v2: the membership-style card. The v1 lanyard theme isn't carried
+    /// over; the driver's team livery is re-applied instead.
+    private static let key = "passTheme.v2"
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: Self.key),
            let saved = try? JSONDecoder().decode(PassTheme.self, from: data) {
             theme = saved
         } else {
-            theme = PassTheme()
+            theme = Self.teamDefault()
         }
     }
 
+    /// Resets to a clean pass in the driver's team livery.
     func reset() {
-        theme = PassTheme()
+        theme = Self.teamDefault()
+    }
+
+    private static func teamDefault() -> PassTheme {
+        var fresh = PassTheme()
+        if let teamID = UserDefaults.standard.string(forKey: "selectedTeamID"),
+           let team = TeamLibrary.team(id: teamID) {
+            fresh.accentHex = team.accentHex
+            fresh.foilHex = team.foilHex
+        }
+        return fresh
     }
 
     /// Picking a team applies its livery to the pass. Everything stays
     /// individually tweakable in Pass Studio afterwards.
     func applyTeam(_ team: Team) {
         theme.accentHex = team.accentHex
-        theme.inkHex = team.inkHex
         theme.foilHex = team.foilHex
     }
 
@@ -178,28 +178,4 @@ final class PassThemeStore {
             UserDefaults.standard.set(data, forKey: Self.key)
         }
     }
-
-    // Preset swatches (name, hex). Custom colours are allowed everywhere.
-    static let accentPresets: [(String, String)] = [
-        ("Papaya", "FF8700"),
-        ("Race Red", "E10A17"),
-        ("Racing Green", "1E5A46"),
-        ("Petrol", "0A7E8C"),
-        ("Violet", "5D3FD3"),
-        ("Ice", "D8D8DC"),
-        ("Midnight", "1B1E28"),
-    ]
-
-    static let inkPresets: [(String, String)] = [
-        ("Carbon", "17171A"),
-        ("White", "F5F5F7"),
-        ("Navy", "10182B"),
-    ]
-
-    static let foilPresets: [(String, String)] = [
-        ("Silver", "E8E9EC"),
-        ("Gold", "D9B45B"),
-        ("Rose", "E8B4B8"),
-        ("Carbon", "17171A"),
-    ]
 }

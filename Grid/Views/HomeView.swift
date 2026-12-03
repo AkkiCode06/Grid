@@ -17,6 +17,7 @@ struct HomeView: View {
     @State private var showingProfile = false
     @State private var paywallLock: PaywallLock?
     @State private var showingPassStudio = false
+    @State private var showingGarage = false
     @AppStorage("hasSeenOnboardingPaywall") private var hasSeenOnboardingPaywall = false
     @State private var showingOnboardingPaywall = false
     @State private var showProPassReveal = false
@@ -38,7 +39,7 @@ struct HomeView: View {
     /// True when a sheet or cover is on top of the paddock — pause the heavy
     /// satellite flyover so it isn't streaming/animating behind an opaque view.
     private var isCovered: Bool {
-        showingRaceLog || showingProfile || showingPassStudio
+        showingRaceLog || showingProfile || showingPassStudio || showingGarage
             || showingOnboardingPaywall || showProPassReveal || paywallLock != nil
     }
 
@@ -108,6 +109,7 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showingRaceLog) { RaceLogView() }
         .sheet(isPresented: $showingProfile) { ProfileView() }
+        .fullScreenCover(isPresented: $showingGarage) { GarageView(team: selectedTeam) }
         .fullScreenCover(item: $paywallLock) { lock in
             OnboardingPaywallView(
                 onSubscribe: {
@@ -186,7 +188,18 @@ struct HomeView: View {
 
             Spacer()
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                actionIcon(systemName: "wrench.and.screwdriver.fill") { showingGarage = true }
+                    .accessibilityLabel("Garage")
+                    .overlay(alignment: .topTrailing) {
+                        // An upgrade is within reach.
+                        if GarageStore.shared.canAffordAnything {
+                            Circle().fill(Theme.raceRed)
+                                .frame(width: 11, height: 11)
+                                .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                                .allowsHitTesting(false)
+                        }
+                    }
                 actionIcon(systemName: "paintbrush.fill") {
                     if store.hasFullAccess {
                         showingPassStudio = true

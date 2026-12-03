@@ -41,14 +41,14 @@ struct RacingView: View {
                         .padding(.vertical, 16)
                         .padding(.leading, 8)
 
-                        TrackerView(pass: pass, startDate: startDate, userInPit: session.pitUntil != nil)
+                        TrackerView(pass: pass, startDate: startDate, race: session.race, userInPit: session.pitUntil != nil)
                             .padding(12)
                     }
                 } else {
                     VStack(spacing: 0) {
                         header
                             .padding(.top, 8)
-                        TrackerView(pass: pass, startDate: startDate, userInPit: session.pitUntil != nil)
+                        TrackerView(pass: pass, startDate: startDate, race: session.race, userInPit: session.pitUntil != nil)
                             .frame(maxHeight: .infinity)
                             .padding(.horizontal, 8)
                         controls
@@ -74,8 +74,13 @@ struct RacingView: View {
         if CircuitGeo.coordinates(for: pass.circuit.id) != nil {
             CircuitFlyoverView(
                 circuitID: pass.circuit.id,
-                isPaused: session.pitUntil != nil,
-                dualMode: false
+                follow: { [race = session.race, parked = session.pitUntil != nil, startDate] date in
+                    guard let race, !parked else { return 0 }
+                    return race.state(
+                        of: RaceSimulation.userCode,
+                        at: date.timeIntervalSince(startDate)
+                    ).lapFraction
+                }
             )
                 .ignoresSafeArea()
                 .overlay(Color.black.opacity(0.45).ignoresSafeArea())
@@ -127,8 +132,9 @@ struct RacingView: View {
             HStack(spacing: 8) {
                 TimelineView(.periodic(from: startDate, by: 1)) { context in
                     let elapsed = max(0, context.date.timeIntervalSince(startDate))
-                    let lap = min(pass.totalLaps, Int(elapsed / pass.circuit.lapSeconds) + 1)
-                    Text("LAP \(lap)/\(pass.totalLaps)")
+                    let lap = session.race?.userLap(at: elapsed) ?? 1
+                    let place = session.race?.userPosition(at: elapsed) ?? 1
+                    Text("P\(place) • LAP \(lap)/\(pass.totalLaps)")
                         .font(.gilroy(12, .bold))
                         .kerning(1.5)
                         .padding(.horizontal, 10)
@@ -245,10 +251,12 @@ struct RacingView: View {
 // MARK: - Live tracker
 
 /// The driver-tracker: real circuit outline with the user and rivals
-/// circulating as tagged dots, F1-TV style.
+/// circulating as tagged dots, F1-TV style. While the user is on a break
+/// their car sits at the line; the race holds their place until they're back.
 struct TrackerView: View {
     let pass: PassDetails
     let startDate: Date
+    let race: RaceSimulation?
     var userInPit: Bool = false
 
     private let inset: CGFloat = 36
@@ -257,15 +265,14 @@ struct TrackerView: View {
         GeometryReader { geo in
             let rect = CGRect(origin: .zero, size: geo.size).insetBy(dx: inset, dy: inset)
             let track = TrackGeometry(circuitID: pass.circuit.id, in: rect)
+            let path = CircuitPath.path(for: pass.circuit.id)
+            let point = { (lapFraction: Double) in
+                track.point(at: path?.outlineFraction(at: lapFraction) ?? lapFraction)
+            }
 
             TimelineView(.animation(minimumInterval: 1.0 / 12)) { context in
                 let elapsed = max(0, context.date.timeIntervalSince(startDate))
                 let sessionProgress = min(1, elapsed / pass.durationSeconds)
-
-                // User gets 1% faster lap time for every completed race (capped at 15%)
-                let winBonus = min(0.15, Double(UserDefaults.standard.integer(forKey: "completedRaceCount")) * 0.01)
-                let userLap = pass.circuit.lapSeconds * (1.0 - winBonus)
-                let userFraction = (elapsed / userLap).truncatingRemainder(dividingBy: 1)
 
                 ZStack {
                     // Track ribbon
@@ -284,35 +291,28 @@ struct TrackerView: View {
                         )
                         .padding(inset)
 
-                    // Rivals — each makes one 5-minute pit stop (never in
-                    // the final 15 minutes); the car freezes and shows a
-                    // pit badge while being serviced.
-                    let sim = RaceSimulation(
-                        seed: pass.sessionNumber,
-                        duration: pass.durationSeconds,
-                        lapSeconds: pass.circuit.lapSeconds
-                    )
-                    ForEach(sim.rivals) { state in
-                        let inPit = state.isInPit(elapsed: elapsed)
-                        CarMarker(
-                            code: state.rival.code,
-                            color: Color(hex: state.rival.colorHex),
-                            isUser: false,
-                            inPit: inPit
-                        )
-                        .position(track.point(at: state.lapFraction(
-                            elapsed: elapsed, lapSeconds: pass.circuit.lapSeconds
-                        )))
-                    }
+                    if let race {
+                        ForEach(RivalGrid.all) { rival in
+                            let car = race.state(of: rival.code, at: elapsed)
+                            CarMarker(
+                                code: rival.code,
+                                color: Color(hex: rival.colorHex),
+                                isUser: false,
+                                inPit: car.inPit
+                            )
+                            .position(point(car.lapFraction))
+                        }
 
-                    // The user
-                    CarMarker(
-                        code: "YOU",
-                        color: Color(hex: PassThemeStore.shared.theme.accentHex),
-                        isUser: true,
-                        inPit: userInPit
-                    )
-                    .position(track.point(at: userFraction))
+                        // The user
+                        let car = race.state(of: RaceSimulation.userCode, at: elapsed)
+                        CarMarker(
+                            code: RaceSimulation.userCode,
+                            color: Color(hex: PassThemeStore.shared.theme.accentHex),
+                            isUser: true,
+                            inPit: userInPit || car.inPit
+                        )
+                        .position(point(userInPit ? 0 : car.lapFraction))
+                    }
                 }
             }
         }

@@ -16,104 +16,211 @@ struct SeededRNG: RandomNumberGenerator {
         z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
         return z ^ (z >> 31)
     }
+
+    /// Normally distributed value with mean 0 and standard deviation 1.
+    mutating func gaussian() -> Double {
+        let u = Double.random(in: Double.leastNonzeroMagnitude..<1, using: &self)
+        let v = Double.random(in: 0..<1, using: &self)
+        return (-2 * log(u)).squareRoot() * cos(2 * .pi * v)
+    }
 }
 
-/// Per-session race simulation for the rival field: randomized pace, one
-/// five-minute pit stop each (never inside the final 15 minutes), and the
-/// final classification decided by weighted luck — the user holds one
-/// ticket plus one bonus ticket for every session they've fully finished.
+/// Real-world race figures per circuit, 2022–2026 seasons, derived from F1DB
+/// (github.com/f1db/f1db, CC BY 4.0). `Circuit.lapSeconds` comes from the same
+/// data: the quickest winner's race time divided by laps, stops included.
+struct RaceTiming {
+    /// Median time spent in the pit lane for a stop.
+    let pitSeconds: Double
+    /// How far apart the field's pace is, as a share of lap time.
+    let fieldSpread: Double
+
+    static func timing(for circuitID: String) -> RaceTiming {
+        table[circuitID] ?? RaceTiming(pitSeconds: 24, fieldSpread: 0.011)
+    }
+
+    private static let table: [String: RaceTiming] = [
+        "monteCarlo": RaceTiming(pitSeconds: 25.0, fieldSpread: 0.0121),
+        "marina": RaceTiming(pitSeconds: 22.0, fieldSpread: 0.0092),
+        "midlands": RaceTiming(pitSeconds: 29.2, fieldSpread: 0.0096),
+        "hachi": RaceTiming(pitSeconds: 24.0, fieldSpread: 0.0121),
+        "ardennes": RaceTiming(pitSeconds: 23.4, fieldSpread: 0.0096),
+        "royalPark": RaceTiming(pitSeconds: 24.7, fieldSpread: 0.0113),
+        // 2025 onwards: the pit lane got quicker.
+        "bayCity": RaceTiming(pitSeconds: 24.2, fieldSpread: 0.0121),
+        "loneStar": RaceTiming(pitSeconds: 24.3, fieldSpread: 0.0111),
+        "serraVerde": RaceTiming(pitSeconds: 24.1, fieldSpread: 0.0107),
+        "caspian": RaceTiming(pitSeconds: 21.0, fieldSpread: 0.0081),
+        "dunePark": RaceTiming(pitSeconds: 19.7, fieldSpread: 0.0126),
+        "alpine": RaceTiming(pitSeconds: 21.7, fieldSpread: 0.0119),
+    ]
+}
+
+/// A whole race, rolled once at lights out: real circuit timings, invented
+/// result. Pace on the day, lap-to-lap variation, tyre wear, strategy, slow
+/// stops and mistakes are all luck. The live tracker, the map and the final
+/// classification all read from here, so what you watch is what you get.
+///
+/// The user rolls the same dice as everyone else; the upgrades they've bought
+/// with championship points tilt the odds.
 struct RaceSimulation {
-    struct RivalState: Identifiable {
-        let rival: Rival
-        let paceFactor: Double
-        /// When this rival dives into the pits; nil if the race is too
-        /// short to fit a stop outside the protected final 15 minutes.
-        let pitStart: TimeInterval?
+    static let userCode = "YOU"
 
-        static let pitDuration: TimeInterval = 5 * 60
-
-        var id: String { rival.code }
-
-        func isInPit(elapsed: TimeInterval) -> Bool {
-            guard let pitStart else { return false }
-            return elapsed >= pitStart && elapsed < pitStart + Self.pitDuration
-        }
-
-        /// Time actually spent driving — the car freezes while in the pit.
-        private func drivingTime(elapsed: TimeInterval) -> TimeInterval {
-            guard let pitStart, elapsed > pitStart else { return elapsed }
-            return pitStart + max(0, elapsed - pitStart - Self.pitDuration)
-        }
-
-        func lapFraction(elapsed: TimeInterval, lapSeconds: Double) -> Double {
-            let f = drivingTime(elapsed: elapsed) / (lapSeconds * paceFactor)
-            return f - f.rounded(.down)
-        }
+    private struct Entry {
+        /// Time the car crosses the line to start lap i (0-based); the last
+        /// value is the end of its final lap.
+        var lapStarts: [TimeInterval]
+        /// Time stationary in the pits at the start of each lap.
+        var pitTimes: [TimeInterval]
     }
 
-    let rivals: [RivalState]
-    private let seed: Int
-    private let lapSeconds: Double
+    /// Where a car is right now.
+    struct CarState {
+        /// Laps completed plus the fraction of the current one.
+        let progress: Double
+        let inPit: Bool
+        var lapFraction: Double { progress - progress.rounded(.down) }
+    }
 
-    init(seed: Int, duration: TimeInterval, lapSeconds: Double) {
-        self.seed = seed
-        self.lapSeconds = lapSeconds
+    let laps: Int
+    let duration: TimeInterval
+    private let path: CircuitPath?
+    private let entries: [String: Entry]
+
+    init(circuitID: String, seed: Int, duration: TimeInterval, laps: Int, upgrades: CarUpgrades) {
+        self.laps = laps
+        self.duration = duration
+        path = CircuitPath.path(for: circuitID)
+
         var rng = SeededRNG(seed: seed)
-        // Pit window: from 20% into the race up to 15 min + pit length
-        // before the flag. Short sessions get no stops.
-        let windowStart = duration * 0.2
-        let windowEnd = duration - 15 * 60 - RivalState.pitDuration
-        rivals = RivalGrid.all.map { rival in
-            let jitter = Double.random(in: -1...1, using: &rng)
-            let pace = rival.basePaceFactor + rival.spread * jitter
-            let pit: TimeInterval? = windowEnd > windowStart
-                ? Double.random(in: windowStart...windowEnd, using: &rng)
-                : nil
-            return RivalState(rival: rival, paceFactor: pace, pitStart: pit)
-        }
-    }
+        let timing = RaceTiming.timing(for: circuitID)
+        let lap = duration / Double(laps)
 
-    /// Final classification, "YOU" included. Every rival holds one ticket;
-    /// the user holds 1 + `userBonus` (earned +1 per finished session), so
-    /// early races put you at the back and finishing streaks pull you up
-    /// the order.
-    func finishingOrder(userBonus: Int) -> [String] {
-        var rng = SeededRNG(seed: seed &* 7919 &+ userBonus &+ 1)
-        var entries: [(code: String, weight: Double)] =
-            rivals.map { ($0.rival.code, 1.0) } + [("YOU", 1.0 + Double(max(0, userBonus)))]
-        var order: [String] = []
-        while !entries.isEmpty {
-            let total = entries.reduce(0.0) { $0 + $1.weight }
-            var pick = Double.random(in: 0..<total, using: &rng)
-            var chosen = entries.count - 1
-            for (index, entry) in entries.enumerated() {
-                pick -= entry.weight
-                if pick < 0 {
-                    chosen = index
-                    break
+        var rolled: [String: Entry] = [:]
+        for code in RivalGrid.all.map(\.code) + [Self.userCode] {
+            let car = code == Self.userCode ? upgrades : CarUpgrades()
+            let mistakes = 1 - Double(car[.raceCraft]) * CarUpgrades.mistakeSaving
+            let wear = 0.0004 * (1 - Double(car[.tyres]) * CarUpgrades.tyreSaving)
+            // Luck of the draw: everyone's pace on the day.
+            let pace = rng.gaussian() * timing.fieldSpread * 0.6
+                - Double(car[.engine]) * CarUpgrades.enginePace
+            // One stop each, unless it's a sprint.
+            let pitLap = laps >= 12
+                ? Int.random(in: (laps * 3 / 10)...(laps * 7 / 10), using: &rng) : nil
+            var entry = Entry(lapStarts: [0], pitTimes: [])
+            var tyreAge = 0
+            var now = 0.0
+            for index in 0..<laps {
+                var pit = 0.0
+                if index == pitLap {
+                    pit = timing.pitSeconds + abs(rng.gaussian()) * 0.8
+                        - Double(car[.pitCrew]) * CarUpgrades.pitSaving
+                    // The odd sticking wheel nut.
+                    if Double.random(in: 0..<1, using: &rng) < 0.1 * (1 - Double(car[.pitCrew]) * 0.16) {
+                        pit += Double.random(in: 2...8, using: &rng)
+                    }
+                    tyreAge = 0
                 }
+                var time = lap * (1 + pace + rng.gaussian() * 0.003 + Double(tyreAge) * wear)
+                if index == 0 { // standing start
+                    time += 4 + rng.gaussian() * 0.6 - Double(car[.raceCraft]) * CarUpgrades.startSaving
+                }
+                // Lock-ups and trips across the gravel, about one a race.
+                if Double.random(in: 0..<1, using: &rng) < 0.8 / Double(laps) * mistakes {
+                    time += Double.random(in: 1.5...9, using: &rng)
+                }
+                now += pit + time
+                entry.pitTimes.append(pit)
+                entry.lapStarts.append(now)
+                tyreAge += 1
             }
-            order.append(entries.remove(at: chosen).code)
+            rolled[code] = entry
         }
-        return order
+
+        // The chequered flag falls as the winner completes the last lap.
+        let winning = rolled.values.compactMap(\.lapStarts.last).min() ?? duration
+        let scale = duration / winning
+        entries = rolled.mapValues { entry in
+            Entry(lapStarts: entry.lapStarts.map { $0 * scale },
+                  pitTimes: entry.pitTimes.map { $0 * scale })
+        }
     }
 
-    /// Fabricated best-lap times consistent with the classification —
-    /// P1 fastest, believable gaps down the order.
-    func bestLaps(for order: [String]) -> [String: TimeInterval] {
-        var rng = SeededRNG(seed: seed &* 104729)
-        var laps: [String: TimeInterval] = [:]
-        var time = lapSeconds * Double.random(in: 0.955...0.97, using: &rng)
-        for code in order {
-            laps[code] = time
-            time += Double.random(in: 0.12...0.85, using: &rng)
+    // MARK: - Live state
+
+    func state(of code: String, at elapsed: TimeInterval) -> CarState {
+        guard let entry = entries[code] else { return CarState(progress: 0, inPit: false) }
+        let t = min(duration, max(0, elapsed))
+        // Last lap whose start is at or before t.
+        var lo = 0, hi = laps
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2
+            if entry.lapStarts[mid] <= t { lo = mid } else { hi = mid - 1 }
         }
-        return laps
+        guard lo < laps else { return CarState(progress: Double(laps), inPit: false) }
+        let pit = entry.pitTimes[lo]
+        let onLap = t - entry.lapStarts[lo]
+        guard onLap >= pit else { return CarState(progress: Double(lo), inPit: true) }
+        let time = (onLap - pit) / (entry.lapStarts[lo + 1] - entry.lapStarts[lo] - pit)
+        let fraction = path?.lapFraction(atTime: time) ?? time
+        return CarState(progress: Double(lo) + min(fraction, 0.999_999), inPit: false)
+    }
+
+    /// 1-based lap the user is on.
+    func userLap(at elapsed: TimeInterval) -> Int {
+        min(laps, Int(state(of: Self.userCode, at: elapsed).progress) + 1)
+    }
+
+    /// Running order, leader first.
+    func order(at elapsed: TimeInterval) -> [String] {
+        entries.keys
+            .map { (code: $0, progress: state(of: $0, at: elapsed).progress) }
+            .sorted { ($0.progress, $1.code) > ($1.progress, $0.code) }
+            .map(\.code)
+    }
+
+    func userPosition(at elapsed: TimeInterval) -> Int {
+        (order(at: elapsed).firstIndex(of: Self.userCode) ?? 0) + 1
+    }
+
+    // MARK: - Result
+
+    /// Final classification, "YOU" included: the running order at the flag.
+    var classification: [String] { order(at: duration) }
+
+    /// Seconds behind the winner at the flag: how long ago the winner passed
+    /// the spot each car has reached.
+    var gapsToWinner: [String: TimeInterval] {
+        guard let winner = classification.first else { return [:] }
+        return entries.keys.reduce(into: [:]) { gaps, code in
+            guard code != winner else { gaps[code] = 0; return }
+            let reached = state(of: code, at: duration).progress
+            var lo = 0.0, hi = duration
+            for _ in 0..<40 {
+                let mid = (lo + hi) / 2
+                if state(of: winner, at: mid).progress < reached { lo = mid } else { hi = mid }
+            }
+            gaps[code] = duration - hi
+        }
+    }
+
+    /// Whole laps behind the winner at the flag.
+    func lapsDown(_ code: String) -> Int {
+        Int(Double(laps) - state(of: code, at: duration).progress)
+    }
+
+    /// Each car's quickest completed lap, pit laps excluded.
+    var bestLaps: [String: TimeInterval] {
+        entries.mapValues { entry in
+            (0..<laps)
+                .filter { entry.pitTimes[$0] == 0 && entry.lapStarts[$0 + 1] <= duration + 0.001 }
+                .map { entry.lapStarts[$0 + 1] - entry.lapStarts[$0] }
+                .min() ?? 0
+        }
     }
 
     /// Marker colour for a classification code.
     static func colorHex(for code: String, userHex: String) -> String {
-        if code == "YOU" { return userHex }
+        if code == userCode { return userHex }
         return RivalGrid.all.first { $0.code == code }?.colorHex ?? "FFFFFF"
     }
 

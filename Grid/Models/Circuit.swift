@@ -8,6 +8,7 @@ struct Circuit: Identifiable, Codable, Hashable {
     let flag: String
     /// nil means the user picks the duration (custom circuit).
     let durationMinutes: Int?
+    /// Real average race lap, pit stops included (see RaceTiming).
     let lapSeconds: Double
     let isFree: Bool
     /// Hex colors for the placeholder backdrop gradient until real art lands.
@@ -20,7 +21,7 @@ struct Circuit: Identifiable, Codable, Hashable {
     }
 
     func totalLaps(customMinutes: Int) -> Int {
-        max(1, Int((duration(customMinutes: customMinutes) / lapSeconds).rounded(.up)))
+        max(1, Int((duration(customMinutes: customMinutes) / lapSeconds).rounded()))
     }
 }
 
@@ -32,7 +33,7 @@ enum CircuitLibrary {
             country: "Monaco",
             flag: "🇲🇨",
             durationMinutes: 25,
-            lapSeconds: 75,
+            lapSeconds: 77.4,
             isFree: true,
             skyColors: ["FFB347", "FF6961", "2B2D42"]
         ),
@@ -42,7 +43,7 @@ enum CircuitLibrary {
             country: "Abu Dhabi",
             flag: "🇦🇪",
             durationMinutes: 45,
-            lapSeconds: 95,
+            lapSeconds: 89.1,
             isFree: false,
             skyColors: ["1B0C42", "5C2A9D", "F72585"]
         ),
@@ -52,7 +53,7 @@ enum CircuitLibrary {
             country: "Great Britain",
             flag: "🇬🇧",
             durationMinutes: 60,
-            lapSeconds: 90,
+            lapSeconds: 95.1,
             isFree: true,
             skyColors: ["A7C7E7", "6096BA", "274C77"]
         ),
@@ -62,7 +63,7 @@ enum CircuitLibrary {
             country: "Japan",
             flag: "🇯🇵",
             durationMinutes: 90,
-            lapSeconds: 95,
+            lapSeconds: 93.0,
             isFree: false,
             skyColors: ["FAD4D8", "EF798A", "3F2B47"]
         ),
@@ -72,7 +73,7 @@ enum CircuitLibrary {
             country: "Belgium",
             flag: "🇧🇪",
             durationMinutes: 120,
-            lapSeconds: 105,
+            lapSeconds: 109.0,
             isFree: false,
             skyColors: ["96B8A5", "5E8C61", "2C423F"]
         ),
@@ -82,7 +83,7 @@ enum CircuitLibrary {
             country: "Italy",
             flag: "🇮🇹",
             durationMinutes: 30,
-            lapSeconds: 82,
+            lapSeconds: 83.1,
             isFree: false,
             skyColors: ["8FB9E8", "4A90D9", "1B3A5C"]
         ),
@@ -92,7 +93,7 @@ enum CircuitLibrary {
             country: "Singapore",
             flag: "🇸🇬",
             durationMinutes: 120,
-            lapSeconds: 100,
+            lapSeconds: 97.1,
             isFree: false,
             skyColors: ["0B1026", "1B2A6B", "F72585"]
         ),
@@ -102,7 +103,7 @@ enum CircuitLibrary {
             country: "United States",
             flag: "🇺🇸",
             durationMinutes: 60,
-            lapSeconds: 96,
+            lapSeconds: 100.7,
             isFree: false,
             skyColors: ["FFB86B", "E8642F", "2B2036"]
         ),
@@ -112,7 +113,7 @@ enum CircuitLibrary {
             country: "Brazil",
             flag: "🇧🇷",
             durationMinutes: 45,
-            lapSeconds: 72,
+            lapSeconds: 77.8,
             isFree: false,
             skyColors: ["9DBF9E", "5E8C61", "2C3B2E"]
         ),
@@ -122,7 +123,7 @@ enum CircuitLibrary {
             country: "Azerbaijan",
             flag: "🇦🇿",
             durationMinutes: 90,
-            lapSeconds: 104,
+            lapSeconds: 109.1,
             isFree: true,
             skyColors: ["E8C39E", "C77D4A", "2E2233"]
         ),
@@ -132,7 +133,7 @@ enum CircuitLibrary {
             country: "Netherlands",
             flag: "🇳🇱",
             durationMinutes: 25,
-            lapSeconds: 72,
+            lapSeconds: 75.6,
             isFree: true,
             skyColors: ["BCD4E6", "6A9BC3", "2A3F55"]
         ),
@@ -142,7 +143,7 @@ enum CircuitLibrary {
             country: "Austria",
             flag: "🇦🇹",
             durationMinutes: 40,
-            lapSeconds: 67,
+            lapSeconds: 71.3,
             isFree: true,
             skyColors: ["A7D3A7", "5E9C6B", "243B2E"]
         ),

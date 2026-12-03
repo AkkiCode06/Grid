@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The membership card issued when you go Pro — distinct from the team
 /// paddock pass. Red & black, premium, gyro-reactive 3D tilt, with the
@@ -87,7 +88,7 @@ struct GridProPassView: View {
                 .offset(y: w * 0.02)
 
             // Diagonal red accent slash below the header.
-            RedSlash()
+            PassSlash()
                 .fill(Theme.raceRed)
                 .frame(height: w * 0.14)
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -164,14 +165,13 @@ struct GridProPassView: View {
                     Spacer(minLength: 0)
                     // Signature writing in, next to the holo sticker.
                     VStack(alignment: .trailing, spacing: w * 0.008) {
-                        Image("signature")
-                            .resizable().scaledToFit()
-                            .frame(height: w * 0.17)
-                            .mask(
-                                GeometryReader { geo in
-                                    Rectangle().frame(width: geo.size.width * sigProgress)
-                                }
-                            )
+                        SignatureView(
+                            progress: sigProgress,
+                            lineWidth: max(1.2, w * 0.006),
+                            alignment: .trailing,
+                            fallbackName: driverName
+                        )
+                        .frame(width: w * 0.3, height: w * 0.13)
                         Text("SIGNED")
                             .font(.gilroy(w * 0.024, .bold))
                             .kerning(w * 0.008)
@@ -283,25 +283,14 @@ struct GridProPassView: View {
     }
 }
 
-/// Diagonal parallelogram used as the red accent slash.
-private struct RedSlash: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        let skew = rect.height * 0.9
-        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY - skew))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - skew))
-        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        p.closeSubpath()
-        return p
-    }
-}
-
 /// Circular holographic "GRID" foil sticker — a SwiftUI recreation of the
 /// classic CSS holo sticker: pastel radial base under two counter-rotating
 /// conic gradients (soft-light) for the iridescent shimmer, a white die-cut
 /// ring, and the skewed GRID wordmark blended into the foil.
 struct HolographicSticker: View {
+    /// Base colour of the foil; the banding shimmer sits on top.
+    var tint: Color = Theme.raceRed
+
     /// Two multi-stop conic gradients that produce the metallic banding.
     private static let bandStops: [Color] = [
         .white, .white, Color(white: 0.73), .black, .black, Color(white: 0.73),
@@ -326,9 +315,11 @@ struct HolographicSticker: View {
                     Circle()
                         .fill(
                             RadialGradient(
-                                colors: [Color(hex: "FF8A9B"), Color(hex: "E10A17"),
-                                         Color(hex: "7A0A12"), Color(hex: "FF6B8A"),
-                                         Color(hex: "3A0508")],
+                                colors: [tint.adjusted(brightness: 0.35, saturation: -0.35),
+                                         tint,
+                                         tint.adjusted(brightness: -0.45),
+                                         tint.adjusted(brightness: 0.25, saturation: -0.2),
+                                         tint.adjusted(brightness: -0.75)],
                                 center: UnitPoint(x: 0.15, y: 0.15),
                                 startRadius: 0, endRadius: s
                             )
@@ -380,6 +371,17 @@ struct HolographicSticker: View {
                     .offset(x: dx * s, y: dy * s)
             }
         }
+    }
+}
+
+extension Color {
+    /// Shifts HSB brightness/saturation by the given amounts (clamped).
+    func adjusted(brightness db: CGFloat = 0, saturation ds: CGFloat = 0) -> Color {
+        var h: CGFloat = 0, sat: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(self).getHue(&h, saturation: &sat, brightness: &b, alpha: &a)
+        return Color(hue: h,
+                     saturation: min(max(sat + ds, 0), 1),
+                     brightness: min(max(b + db, 0), 1))
     }
 }
 

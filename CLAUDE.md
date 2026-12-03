@@ -46,6 +46,16 @@ bundle id `Akki.Grid`.
   `<circuitID>_paddock_flyby<n>.mp4` clips optionally override it. Track
   outlines are real geometry from bacinger/f1-circuits (MIT), generated into
   `TrackOutlines.swift`.
+- Races: `RaceSimulation` rolls a whole race at lights out (seeded by start
+  time) from real per-circuit timings; tracker, map chase cam, lap counter and
+  classification all read from `SessionController.race`. `CircuitPath` owns
+  start line, racing direction and the speed profile — positions are lap
+  fractions from the start line, converted with `outlineFraction` for the 2D
+  outline. Don't use OpenF1 data: its licence is non-commercial.
+- Progression: finished sessions score `RacePoints` (F1 scale for the result +
+  2 per 5 focused minutes + fastest lap), banked in `GarageStore` and spent on
+  `CarUpgrades` in `GarageView`. Upgrades feed `RaceSimulation`; a maxed car
+  should win ~60%, never always. DNFs score nothing.
 - Teams live in `TeamLibrary` (`Team.swift`); the pass is user-themeable via
   `PassTheme` / Pass Studio.
 - DEBUG launch args for screenshot automation: `-uitest-pass` (jump to an

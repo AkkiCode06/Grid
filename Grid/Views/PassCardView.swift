@@ -44,11 +44,12 @@ struct PassCardModel {
     var sessionLabel: String { String(format: "SESSION %03d", sessionNumber) }
 }
 
-/// Lanyard-style paddock pass, modelled on real race-weekend VIP passes:
-/// coloured card, hazard stripe bands, giant block role print with a script
-/// flourish, vertical year. Colours and wording come from the user's
-/// PassTheme. `stamped` embosses the driver name; `result` adds the
-/// FINISHED / DNF stamp; `shimmer` runs the hologram sweep once.
+/// The paddock pass — a dark membership-style card, sibling of the Pro
+/// card, lit by the driver's livery: accent glow and slash, circuit
+/// watermark, the driver's real signature and a holo sticker. Colours and
+/// wording come from the user's PassTheme. `stamped` prints the name and
+/// signs it; `result` adds the FINISHED / DNF stamp; `shimmer` runs the
+/// hologram sweep once.
 struct PassCardView: View {
     let model: PassCardModel
     var stamped: Bool = false
@@ -66,6 +67,7 @@ struct PassCardView: View {
 
     @State private var shimmerPhase: CGFloat = -0.6
     @State private var wigglePhase: Double = 0
+    @State private var signProgress: CGFloat = 0
 
     private var theme: PassTheme { themeOverride ?? PassThemeStore.shared.theme }
 
@@ -92,53 +94,53 @@ struct PassCardView: View {
     }
 
     private func card(width w: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            StripeBand(color: theme.ink)
-                .frame(height: w * 0.05)
+        let radius = w * 0.07
+        return ZStack {
+            base(w)
 
-            header(w)
-                .padding(.horizontal, w * 0.06)
-                .padding(.top, w * 0.05)
-
-            Spacer(minLength: 0)
-
-            roleBlock(w)
-
-            Spacer(minLength: 0)
-
-            detailsStrip(w)
-
-            driverArea(w)
-                .padding(.horizontal, w * 0.06)
-                .padding(.vertical, w * 0.035)
-
-            bottomRow(w)
-                .padding(.horizontal, w * 0.06)
-                .padding(.bottom, w * 0.04)
-
-            if theme.showBarcode {
-                BarcodeStripView(seed: model.sessionNumber &* 31 &+ model.driverName.hashValue)
-                    .frame(height: w * 0.11)
-                    .padding(.horizontal, w * 0.06)
-                    .padding(.bottom, w * 0.05)
+            if theme.showTrackOutline {
+                TrackOutlineShape(circuitID: model.circuitID)
+                    .stroke(theme.track.opacity(0.07), lineWidth: 1.5)
+                    .frame(width: w * 0.72, height: w * 0.52)
+                    .offset(y: w * 0.12)
             }
 
-            StripeBand(color: theme.ink)
-                .frame(height: w * 0.05)
+            PassSlash()
+                .fill(theme.highlight)
+                .frame(height: w * 0.10)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, w * 0.32)
+                .opacity(0.9)
+
+            VStack(alignment: .leading, spacing: 0) {
+                header(w)
+                Spacer(minLength: w * 0.2)
+                driverBlock(w)
+                Spacer(minLength: w * 0.05)
+                details(w)
+                Spacer(minLength: w * 0.05)
+                bottomRow(w)
+            }
+            .padding(.horizontal, w * 0.075)
+            .padding(.top, w * 0.075)
+            .padding(.bottom, w * 0.07)
         }
-        .background(theme.accent)
-        .overlay(textureOverlay(w))
-        .clipShape(RoundedRectangle(cornerRadius: w * 0.055))
+        .clipShape(RoundedRectangle(cornerRadius: radius))
         .overlay(
-            RoundedRectangle(cornerRadius: w * 0.055)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+            RoundedRectangle(cornerRadius: radius)
+                .strokeBorder(
+                    LinearGradient(colors: [.white.opacity(0.25), theme.highlight.opacity(0.45)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1
+                )
         )
         .overlay(resultStamp(w))
         .overlay(hologramSweep)
         .overlay(motionGlare)
-        .clipShape(RoundedRectangle(cornerRadius: w * 0.055))
-        .modifier(editableModifier(.card, radius: w * 0.055))
-        .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
+        .clipShape(RoundedRectangle(cornerRadius: radius))
+        .modifier(editableModifier(.card, radius: radius))
+        .shadow(color: theme.highlight.opacity(0.22), radius: 26, y: 12)
+        .shadow(color: .black.opacity(0.55), radius: 16, y: 8)
         .onChange(of: shimmer) { _, active in
             guard active else { return }
             shimmerPhase = -0.6
@@ -146,13 +148,32 @@ struct PassCardView: View {
                 shimmerPhase = 1.6
             }
         }
+        .onChange(of: stamped) { _, isStamped in
+            guard isStamped else { return }
+            signProgress = 0
+            withAnimation(.easeOut(duration: 1.3).delay(0.35)) { signProgress = 1 }
+        }
         .onAppear {
+            if stamped { signProgress = 1 }
             if editing {
                 withAnimation(.easeInOut(duration: 0.16).repeatForever(autoreverses: true)) {
                     wigglePhase = 1
                 }
             }
         }
+    }
+
+    /// Near-black stock with the livery glowing up from the bottom edge.
+    private func base(_ w: CGFloat) -> some View {
+        Color(white: 0.05)
+            .overlay(
+                RadialGradient(
+                    colors: [theme.highlight.opacity(0.5), .clear],
+                    center: UnitPoint(x: 0.5, y: 1.15),
+                    startRadius: 0, endRadius: w * 1.2
+                )
+            )
+            .overlay(textureOverlay(w))
     }
 
     /// Surface finish overlays for gloss / carbon / holographic.
@@ -163,31 +184,30 @@ struct PassCardView: View {
             EmptyView()
         case .gloss:
             LinearGradient(
-                colors: [.white.opacity(0.28), .clear, .black.opacity(0.12)],
-                startPoint: .top, endPoint: .bottom
+                colors: [.white.opacity(0.12), .clear, .clear, .white.opacity(0.04)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
             )
             .allowsHitTesting(false)
         case .carbon:
-            GeometryReader { geo in
-                Canvas { ctx, size in
-                    let step: CGFloat = 4
-                    var y: CGFloat = 0
-                    while y < size.height {
-                        var x: CGFloat = (Int(y / step) % 2 == 0) ? 0 : step / 2
-                        while x < size.width {
-                            ctx.fill(
-                                Path(CGRect(x: x, y: y, width: step * 0.5, height: step * 0.5)),
-                                with: .color(.white.opacity(0.05))
-                            )
-                            x += step
-                        }
-                        y += step
+            Canvas { ctx, size in
+                let step: CGFloat = 4
+                var y: CGFloat = 0
+                while y < size.height {
+                    var x: CGFloat = (Int(y / step) % 2 == 0) ? 0 : step / 2
+                    while x < size.width {
+                        ctx.fill(
+                            Path(CGRect(x: x, y: y, width: step * 0.5, height: step * 0.5)),
+                            with: .color(.white.opacity(0.05))
+                        )
+                        x += step
                     }
+                    y += step
                 }
             }
             .allowsHitTesting(false)
         case .holographic:
             HolographicSheen()
+                .opacity(0.7)
                 .allowsHitTesting(false)
         }
     }
@@ -207,65 +227,135 @@ struct PassCardView: View {
 
     private func header(_ w: CGFloat) -> some View {
         HStack(alignment: .top) {
-            Text("GRID")
-                .font(.gilroy(w * 0.08, .black))
-                .italic()
-                .foregroundStyle(theme.accent)
-                .padding(.horizontal, w * 0.045)
-                .padding(.vertical, w * 0.018)
-                .background(theme.ink)
-                .clipShape(SlantedRect(skew: 0.22))
-
+            Image("grid_logo")
+                .resizable().scaledToFit()
+                .frame(width: w * 0.14)
             Spacer()
-
-            verticalYear(w)
-        }
-    }
-
-    /// Year printed as stacked pairs of digits ("2026" → "20" over "26").
-    private func verticalYear(_ w: CGFloat) -> some View {
-        let digits = Array(theme.yearText)
-        let rows: [String] = stride(from: 0, to: digits.count, by: 2).map {
-            String(digits[$0..<min($0 + 2, digits.count)])
-        }
-        return VStack(alignment: .trailing, spacing: -w * 0.012) {
-            ForEach(rows, id: \.self) { row in
-                Text(row)
-                    .font(.gilroy(w * 0.085, .black))
-                    .fontWidth(.condensed)
-            }
-        }
-        .foregroundStyle(theme.ink)
-        .modifier(editableModifier(.year))
-    }
-
-    private func roleBlock(_ w: CGFloat) -> some View {
-        ZStack {
-            Text(theme.roleText.uppercased())
-                .font(theme.roleFont.font(w * 0.34 * theme.roleScale))
-                .fontWidth(.condensed)
-                .kerning(-w * 0.008)
-                .lineLimit(1)
-                .minimumScaleFactor(0.25)
-                .foregroundStyle(theme.ink)
-                .padding(.horizontal, w * 0.05)
-                .modifier(editableModifier(.bigPrint))
-
-            if !theme.scriptText.isEmpty {
-                Text(theme.scriptText)
-                    .font(theme.scriptFont.font(w * 0.17 * theme.scriptScale))
+            VStack(alignment: .trailing, spacing: 0) {
+                Text("GRID")
+                    .font(.gilroy(w * 0.11, .black)).italic()
+                    .foregroundStyle(.white)
+                Text(theme.headline.uppercased())
+                    .font(.gilroy(w * 0.034, .heavy))
+                    .kerning(w * 0.01)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.4)
-                    .foregroundStyle(theme.foil)
-                    .rotationEffect(.degrees(-7))
-                    .offset(x: w * 0.05, y: w * 0.10)
-                    .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
-                    .modifier(editableModifier(.script))
+                    .minimumScaleFactor(0.5)
+                    .foregroundStyle(theme.highlight)
+                    .modifier(editableModifier(.headline))
             }
         }
-        // Breathing room so the script flourish never overlaps the
-        // details strip below.
-        .padding(.bottom, w * 0.085)
+    }
+
+    private func driverBlock(_ w: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: w * 0.006) {
+            label("DRIVER", w)
+            ZStack(alignment: .leading) {
+                if stamped {
+                    Text(model.driverName.uppercased())
+                        .foregroundStyle(.white)
+                        .transition(.scale(scale: 1.6, anchor: .leading).combined(with: .opacity))
+                } else {
+                    Text("HOLD TO STAMP")
+                        .foregroundStyle(.white.opacity(0.18))
+                        .transition(.opacity)
+                }
+            }
+            .font(.gilroy(w * 0.095, .black))
+            .fontWidth(.condensed)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .animation(.spring(duration: 0.35, bounce: 0.4), value: stamped)
+        }
+    }
+
+    private func details(_ w: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: w * 0.03) {
+            VStack(alignment: .leading, spacing: w * 0.006) {
+                label("CIRCUIT", w)
+                HStack(spacing: w * 0.015) {
+                    Text(model.flag).font(.system(size: w * 0.04))
+                    value(model.circuitName.uppercased(), w)
+                }
+            }
+            HStack(alignment: .top, spacing: 0) {
+                cell("TEAM", model.teamName.uppercased(), w)
+                if theme.showSessionNumber {
+                    cell("SESSION", String(format: "%03d", model.sessionNumber), w)
+                }
+            }
+            HStack(alignment: .top, spacing: 0) {
+                cell("RACE", "\(Int(model.durationSeconds / 60)) MIN · \(model.totalLaps) LAPS", w)
+                if let dateText = theme.dateStyle.text(for: model.date) {
+                    cell("ISSUED", dateText.uppercased(), w)
+                }
+            }
+        }
+        .modifier(editableModifier(.details))
+    }
+
+    private func bottomRow(_ w: CGFloat) -> some View {
+        HStack(alignment: .bottom, spacing: w * 0.03) {
+            VStack(alignment: .leading, spacing: w * 0.02) {
+                HStack(spacing: w * 0.02) {
+                    if theme.showTrackOutline {
+                        TrackOutlineShape(circuitID: model.circuitID)
+                            .stroke(theme.track.opacity(0.8), lineWidth: w * 0.006)
+                            .frame(width: w * 0.09, height: w * 0.07)
+                            .modifier(editableModifier(.track))
+                    }
+                    Text(theme.eventText.uppercased())
+                        .font(.gilroy(w * 0.024, .bold))
+                        .kerning(w * 0.004)
+                        .lineLimit(2)
+                        .foregroundStyle(.white.opacity(0.45))
+                        .modifier(editableModifier(.event))
+                }
+                if theme.showBarcode {
+                    BarcodeStripView(seed: model.sessionNumber &* 31 &+ model.driverName.hashValue)
+                        .frame(width: w * 0.3, height: w * 0.065)
+                }
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: w * 0.008) {
+                SignatureView(
+                    progress: stamped ? signProgress : 0,
+                    lineWidth: max(1.2, w * 0.006),
+                    alignment: .trailing,
+                    fallbackName: model.driverName
+                )
+                .frame(width: w * 0.24, height: w * 0.11)
+                Text("SIGNED")
+                    .font(.gilroy(w * 0.022, .bold))
+                    .kerning(w * 0.008)
+                    .foregroundStyle(.white.opacity(stamped ? 0.35 : 0.15))
+            }
+            HolographicSticker(tint: theme.foil)
+                .frame(width: w * 0.19, height: w * 0.19)
+                .modifier(editableModifier(.sticker, radius: w * 0.1))
+        }
+    }
+
+    private func label(_ text: String, _ w: CGFloat) -> some View {
+        Text(text)
+            .font(.gilroy(w * 0.026, .bold))
+            .kerning(w * 0.008)
+            .foregroundStyle(.white.opacity(0.4))
+    }
+
+    private func value(_ text: String, _ w: CGFloat) -> some View {
+        Text(text)
+            .font(.gilroy(w * 0.042, .heavy))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.55)
+    }
+
+    private func cell(_ title: String, _ text: String, _ w: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: w * 0.006) {
+            label(title, w)
+            value(text, w)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Moving specular highlight + faint iridescence driven by device tilt.
@@ -276,7 +366,7 @@ struct PassCardView: View {
             GeometryReader { geo in
                 ZStack {
                     LinearGradient(
-                        colors: [.clear, .white.opacity(0.3), .clear],
+                        colors: [.clear, .white.opacity(0.18), .clear],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
@@ -287,7 +377,7 @@ struct PassCardView: View {
                         y: tilt.pitch * geo.size.height * 0.5
                     )
                     LinearGradient(
-                        colors: [.cyan.opacity(0.10), .clear, .pink.opacity(0.10)],
+                        colors: [.cyan.opacity(0.08), .clear, .pink.opacity(0.08)],
                         startPoint: .leading,
                         endPoint: .trailing
                     )
@@ -298,111 +388,19 @@ struct PassCardView: View {
         }
     }
 
-    private func detailsStrip(_ w: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: w * 0.012) {
-            HStack(spacing: w * 0.02) {
-                Text(model.flag)
-                    .font(.gilroy(w * 0.05, .regular))
-                Text(model.circuitName.uppercased())
-                    .font(.gilroy(w * 0.042, .heavy))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Spacer()
-                if theme.showSessionNumber {
-                    Text(model.sessionLabel)
-                        .font(.gilroy(w * 0.038, .bold))
-                }
-            }
-            HStack(spacing: w * 0.015) {
-                Text(model.teamName.uppercased())
-                if let dateText = theme.dateStyle.text(for: model.date) {
-                    Text("•")
-                    Text(dateText.uppercased())
-                }
-                Text("•")
-                Text("\(Int(model.durationSeconds / 60)) MIN / \(model.totalLaps) LAPS")
-                Spacer()
-            }
-            .font(.gilroy(w * 0.033, .semiBold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.45)
-        }
-        .foregroundStyle(theme.accent)
-        .padding(.horizontal, w * 0.06)
-        .padding(.vertical, w * 0.035)
-        .frame(maxWidth: .infinity)
-        .background(theme.ink)
-        .modifier(editableModifier(.detailsStrip))
-    }
-
-    private func driverArea(_ w: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: w * 0.008) {
-            Text("DRIVER")
-                .font(.gilroy(w * 0.028, .bold))
-                .kerning(2)
-                .foregroundStyle(theme.ink.opacity(0.55))
-            if stamped {
-                Text(model.driverName.uppercased())
-                    .font(.gilroy(w * 0.085, .black))
-                    .fontWidth(.condensed)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .foregroundStyle(theme.ink)
-                    .shadow(color: .black.opacity(0.35), radius: 0, y: 1)
-                    .shadow(color: .white.opacity(0.25), radius: 0, y: -1)
-                    .transition(.scale(scale: 1.7).combined(with: .opacity))
-                if let dateText = PassDateStyle.dateAndTime.text(for: model.date) {
-                    Text("STAMPED \(dateText.uppercased())")
-                        .font(.gilroy(w * 0.026, .semiBold))
-                        .foregroundStyle(theme.ink.opacity(0.6))
-                        .transition(.opacity)
-                }
-            } else {
-                Text("— HOLD TO STAMP —")
-                    .font(.gilroy(w * 0.085, .black))
-                    .fontWidth(.condensed)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .foregroundStyle(theme.ink.opacity(0.25))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(.spring(duration: 0.35, bounce: 0.4), value: stamped)
-    }
-
-    private func bottomRow(_ w: CGFloat) -> some View {
-        HStack(spacing: w * 0.04) {
-            if theme.showTrackOutline {
-                TrackOutlineShape(circuitID: model.circuitID)
-                    .stroke(theme.track, lineWidth: w * 0.008)
-                    .frame(width: w * 0.16, height: w * 0.12)
-                    .modifier(editableModifier(.track))
-            }
-            Text(theme.eventText.uppercased())
-                .font(.gilroy(w * 0.03, .bold))
-                .kerning(1.5)
-                .lineLimit(2)
-                .foregroundStyle(theme.ink.opacity(0.75))
-                .modifier(editableModifier(.event))
-            Spacer()
-        }
-    }
-
     @ViewBuilder
     private func resultStamp(_ w: CGFloat) -> some View {
         if let result {
+            let color = result == .finished ? Color.green : Color(hex: "E10A17")
             Text(result.rawValue)
                 .font(.gilroy(w * 0.11, .black))
                 .kerning(4)
-                .foregroundStyle(result == .finished ? Color.green : Color(hex: "E10A17"))
+                .foregroundStyle(color)
                 .padding(.horizontal, w * 0.045)
                 .padding(.vertical, w * 0.02)
                 .overlay(
                     RoundedRectangle(cornerRadius: w * 0.025)
-                        .strokeBorder(
-                            result == .finished ? Color.green : Color(hex: "E10A17"),
-                            lineWidth: w * 0.01
-                        )
+                        .strokeBorder(color, lineWidth: w * 0.01)
                 )
                 .rotationEffect(.degrees(-12))
                 .opacity(0.9)
@@ -412,7 +410,7 @@ struct PassCardView: View {
     private var hologramSweep: some View {
         GeometryReader { geo in
             LinearGradient(
-                colors: [.clear, .white.opacity(0.32), .cyan.opacity(0.2), .clear],
+                colors: [.clear, .white.opacity(0.28), .cyan.opacity(0.18), .clear],
                 startPoint: .leading,
                 endPoint: .trailing
             )
@@ -424,42 +422,17 @@ struct PassCardView: View {
     }
 }
 
-/// Diagonal hazard stripes used for the pass's top and bottom bands.
-struct StripeBand: View {
-    let color: Color
-
-    var body: some View {
-        Canvas { context, size in
-            let stripe = size.height * 1.1
-            var x = -size.height * 2
-            while x < size.width + size.height {
-                var path = Path()
-                path.move(to: CGPoint(x: x, y: size.height))
-                path.addLine(to: CGPoint(x: x + stripe, y: size.height))
-                path.addLine(to: CGPoint(x: x + stripe + size.height, y: 0))
-                path.addLine(to: CGPoint(x: x + size.height, y: 0))
-                path.closeSubpath()
-                context.fill(path, with: .color(color))
-                x += stripe * 2
-            }
-        }
-    }
-}
-
-/// Parallelogram clip for the wordmark chip.
-struct SlantedRect: Shape {
-    /// Horizontal skew as a fraction of height.
-    let skew: CGFloat
-
+/// Diagonal parallelogram used as the accent slash on both cards.
+struct PassSlash: Shape {
     func path(in rect: CGRect) -> Path {
-        let offset = rect.height * skew
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX + offset, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX - offset, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.closeSubpath()
-        return path
+        var p = Path()
+        let skew = rect.height * 0.9
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY - skew))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - skew))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        p.closeSubpath()
+        return p
     }
 }
 
@@ -523,7 +496,7 @@ struct EditablePartModifier: ViewModifier {
     }
 }
 
-/// Radiant holographic sheen — the pro texture. Slow drifting rainbow bands.
+/// Radiant holographic sheen. Slow drifting rainbow bands.
 struct HolographicSheen: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 24)) { context in

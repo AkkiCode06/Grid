@@ -16,6 +16,7 @@ struct SettingsView: View {
 
     @State private var showingActivityPicker = false
     @State private var showingPassStudio = false
+    @State private var showingSignature = false
     @State private var activitySelection = BlockingService.shared.selection
     @State private var restoring = false
 
@@ -31,6 +32,11 @@ struct SettingsView: View {
                     experienceSection
                     purchasesSection
                     developerSection
+                    Text("Race timings derived from F1DB (github.com/f1db/f1db), CC BY 4.0. Circuit maps from f1-circuits (MIT © Tomislav Bacinger).")
+                        .font(.gilroy(11, .medium))
+                        .foregroundStyle(Theme.textTertiary)
+                        .multilineTextAlignment(.center)
+                        .tint(Theme.textTertiary)
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
@@ -46,6 +52,11 @@ struct SettingsView: View {
                 }
             }
             .sheet(isPresented: $showingPassStudio) { PassStudioView() }
+            .sheet(isPresented: $showingSignature) {
+                SignatureSheet()
+                    .presentationDetents([.medium])
+                    .presentationCornerRadius(28)
+            }
             .familyActivityPicker(
                 isPresented: $showingActivityPicker,
                 selection: $activitySelection
@@ -72,6 +83,14 @@ struct SettingsView: View {
                     .autocorrectionDisabled()
             }
             .settingsRow()
+
+            Button {
+                Haptics.impact(.light)
+                showingSignature = true
+            } label: {
+                SettingsRowLabel(icon: "pencil.and.scribble", title: "Signature",
+                                 accessory: .disclosure)
+            }
 
             Button {
                 Haptics.impact(.light)
@@ -141,7 +160,10 @@ struct SettingsView: View {
                     accessory: .badge(BlockingService.shared.hasSelection ? "Configured" : "None")
                 )
             }
+            #if DEBUG
+            // Turns blocking off entirely — never a user-facing switch.
             GridToggle(icon: "cpu.fill", title: "Simulation mode", isOn: $simulationMode)
+            #endif
         }
     }
 

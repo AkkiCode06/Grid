@@ -24,19 +24,6 @@ struct FinishView: View {
         return max(0, Int(completed / 60))
     }
 
-    private var bonusForThisRace: Int {
-        let count = UserDefaults.standard.integer(forKey: "completedRaceCount")
-        return result == .finished ? max(0, count - 1) : count
-    }
-
-    private var simulation: RaceSimulation {
-        RaceSimulation(
-            seed: pass.sessionNumber,
-            duration: pass.durationSeconds,
-            lapSeconds: pass.circuit.lapSeconds
-        )
-    }
-
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
@@ -75,49 +62,16 @@ struct FinishView: View {
 
     // MARK: - Finished: results
 
+    @ViewBuilder
     private var resultsScreen: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                ChequeredFlagView()
-                    .frame(height: 100)
-                    .padding(.top, 16)
-                Text("CHEQUERED FLAG")
-                    .font(.gilroy(16, .black))
-                    .kerning(4)
-                    .foregroundStyle(Theme.gold)
-
-                ClassificationView(
-                    order: simulation.finishingOrder(userBonus: bonusForThisRace),
-                    bestLaps: simulation.bestLaps(
-                        for: simulation.finishingOrder(userBonus: bonusForThisRace)
-                    ),
-                    userColorHex: PassThemeStore.shared.theme.accentHex
-                )
-                .padding(.horizontal, 20)
-
-                Text("\(pass.totalLaps) LAPS • \(completedMinutes) MIN LOCKED IN • +1 GRID LUCK")
-                    .font(.gilroy(11, .medium))
-                    .kerning(1.5)
-                    .foregroundStyle(Theme.textSecondary)
-
-                Button {
-                    Haptics.impact(.medium)
-                    withAnimation { stage = .pass }
-                    // Pass lingers, then auto-returns to the grid.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) {
-                        session.dismissEnded()
-                    }
-                } label: {
-                    Text("CONTINUE")
-                        .font(.gilroy(15, .bold))
-                        .kerning(2)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(Theme.raceRed, in: RoundedRectangle(cornerRadius: 14))
-                        .foregroundStyle(.white)
+        if let race = session.race {
+            ResultsView(pass: pass, race: race, completedMinutes: completedMinutes) {
+                Haptics.impact(.medium)
+                withAnimation { stage = .pass }
+                // Pass lingers, then auto-returns to the grid.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) {
+                    session.dismissEnded()
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 24)
             }
         }
     }
@@ -211,132 +165,6 @@ struct SnippedPassView: View {
                     .padding(.horizontal, 20)
             }
         }
-    }
-}
-
-// MARK: - Classification (podium + timing board)
-
-struct ClassificationView: View {
-    let order: [String]
-    let bestLaps: [String: TimeInterval]
-    let userColorHex: String
-
-    private func color(for code: String) -> Color {
-        Color(hex: RaceSimulation.colorHex(for: code, userHex: userColorHex))
-    }
-
-    private func displayName(for code: String) -> String {
-        code == "YOU" ? "YOU" : (RivalGrid.all.first { $0.code == code }?.name.uppercased() ?? code)
-    }
-
-    var body: some View {
-        VStack(spacing: 16) {
-            podium
-            board
-        }
-    }
-
-    /// P2 | P1 | P3 podium blocks; the user's column glows if they made it.
-    private var podium: some View {
-        let top3 = Array(order.prefix(3))
-        return HStack(alignment: .bottom, spacing: 6) {
-            if top3.count > 1 { podiumColumn(code: top3[1], place: 2, height: 54) }
-            if !top3.isEmpty { podiumColumn(code: top3[0], place: 1, height: 76) }
-            if top3.count > 2 { podiumColumn(code: top3[2], place: 3, height: 40) }
-        }
-        .padding(.top, 4)
-    }
-
-    private func podiumColumn(code: String, place: Int, height: CGFloat) -> some View {
-        let isUser = code == "YOU"
-        return VStack(spacing: 6) {
-            Text(code)
-                .font(.gilroy(13, isUser ? .black : .bold))
-                .foregroundStyle(isUser ? color(for: code) : .white)
-            RoundedRectangle(cornerRadius: 6)
-                .fill(
-                    isUser
-                        ? color(for: code).opacity(0.85)
-                        : Theme.cardHighlight
-                )
-                .frame(width: 84, height: height)
-                .overlay(
-                    Text("\(place)")
-                        .font(.gilroy(26, .black))
-                        .foregroundStyle(isUser ? .white : .white.opacity(0.55))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(
-                            isUser ? .white.opacity(0.7) : .white.opacity(0.08),
-                            lineWidth: 1.5
-                        )
-                )
-                .shadow(
-                    color: isUser ? color(for: code).opacity(0.6) : .clear,
-                    radius: 10
-                )
-        }
-    }
-
-    private var board: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("RACE CLASSIFICATION")
-                    .font(.gilroy(10, .bold))
-                    .kerning(2)
-                Spacer()
-                Text("BEST LAP")
-                    .font(.gilroy(10, .bold))
-                    .kerning(2)
-            }
-            .foregroundStyle(Theme.textTertiary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-
-            ForEach(Array(order.enumerated()), id: \.element) { index, code in
-                let isUser = code == "YOU"
-                HStack(spacing: 10) {
-                    Text("\(index + 1)")
-                        .font(.gilroy(13, .black))
-                        .frame(width: 22, alignment: .leading)
-                        .foregroundStyle(isUser ? color(for: code) : Theme.textSecondary)
-                    Rectangle()
-                        .fill(color(for: code))
-                        .frame(width: 3.5, height: 16)
-                        .clipShape(Capsule())
-                    Text(displayName(for: code))
-                        .font(.gilroy(13, isUser ? .black : .semiBold))
-                        .foregroundStyle(isUser ? .white : Theme.textPrimary.opacity(0.85))
-                    if isUser {
-                        Text("★")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.gold)
-                    }
-                    Spacer()
-                    Text(RaceSimulation.formatLap(bestLaps[code] ?? 0))
-                        .font(.gilroy(13, .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(index == 0 ? Color(hex: "B96BFF") : Theme.textSecondary)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(
-                    isUser ? color(for: code).opacity(0.14) : (index % 2 == 0 ? Color.white.opacity(0.03) : .clear)
-                )
-                .overlay(
-                    isUser
-                        ? RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(color(for: code).opacity(0.6), lineWidth: 1)
-                        : nil
-                )
-            }
-        }
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
-        )
     }
 }
 

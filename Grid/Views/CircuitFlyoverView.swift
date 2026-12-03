@@ -9,13 +9,17 @@ import UIKit
 /// - **City**: High-altitude orbit around the circuit's centre.
 ///
 /// The two modes alternate with smooth animated camera transitions for a
-/// "circuit → city → circuit" feel. Supports pause/resume for pit stops.
+/// "circuit → city → circuit" feel. Supports pause/resume.
+///
+/// During a race, `follow` takes over: the camera chases the user's car, live.
 struct CircuitFlyoverView: UIViewRepresentable {
     let circuitID: String
     /// When true the camera freezes (pit stop). When false it resumes.
     var isPaused: Bool = false
     /// When true, alternate between circuit and city camera. Otherwise circuit only.
     var dualMode: Bool = false
+    /// The car to chase: its lap fraction at a given moment. Nil = free flyover.
+    var follow: ((Date) -> Double)? = nil
 
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
@@ -24,12 +28,14 @@ struct CircuitFlyoverView: UIViewRepresentable {
         map.showsCompass = false
         map.pointOfInterestFilter = .excludingAll
         map.isPitchEnabled = true
+        context.coordinator.follow = follow
         context.coordinator.start(on: map, circuitID: circuitID, dualMode: dualMode)
         return map
     }
 
     func updateUIView(_ uiView: MKMapView, context: Context) {
         let coord = context.coordinator
+        coord.follow = follow
         // Handle circuit switch
         if coord.currentCircuitID != circuitID {
             coord.switchCircuit(on: uiView, circuitID: circuitID, dualMode: dualMode)
@@ -50,6 +56,10 @@ struct CircuitFlyoverView: UIViewRepresentable {
 }
 
 final class FlyoverCoordinator {
+    var follow: ((Date) -> Double)?
+    private var path: CircuitPath?
+    private var lastFollowed: Double?
+
     private weak var map: MKMapView?
     private var coords: [CLLocationCoordinate2D] = []
     private var displayLink: CADisplayLink?
@@ -86,7 +96,11 @@ final class FlyoverCoordinator {
         self.currentCircuitID = circuitID
         self.dualMode = dualMode
         self.cityCenter = centroid(of: coords)
+        path = CircuitPath.path(for: circuitID)
         map.camera = circuitCamera(atLoopFraction: 0)
+        if follow != nil {
+            followCar()
+        }
 
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
@@ -99,6 +113,8 @@ final class FlyoverCoordinator {
     func switchCircuit(on map: MKMapView, circuitID: String, dualMode: Bool) {
         guard let newCoords = CircuitGeo.coordinates(for: circuitID), newCoords.count > 2 else { return }
         self.coords = newCoords
+        self.path = CircuitPath.path(for: circuitID)
+        self.lastFollowed = nil
         self.currentCircuitID = circuitID
         self.dualMode = dualMode
         self.cityCenter = centroid(of: newCoords)
@@ -129,7 +145,28 @@ final class FlyoverCoordinator {
         displayLink?.isPaused = false
     }
 
+    /// Chase cam: centred on the car, looking down the road ahead of it.
+    private func followCar() {
+        guard let follow, let path, let map else { return }
+        let fraction = follow(.now)
+        guard fraction != lastFollowed else { return } // parked in the pits
+        lastFollowed = fraction
+        let position = path.coordinate(at: fraction)
+        // A long baseline swings the camera smoothly through tight corners.
+        map.camera = MKMapCamera(
+            lookingAtCenter: position,
+            fromDistance: circuitAltitude,
+            pitch: circuitPitch,
+            heading: bearing(from: path.coordinate(at: fraction - 60 / path.length),
+                             to: path.coordinate(at: fraction + 140 / path.length))
+        )
+    }
+
     @objc private func tick() {
+        if follow != nil {
+            followCar()
+            return
+        }
         let elapsed = CACurrentMediaTime() - startTime - pauseOffset
 
         if dualMode {

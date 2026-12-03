@@ -13,6 +13,9 @@ import UIKit
 final class SessionController {
     private(set) var phase: SessionPhase = .idle
 
+    /// The race being run (or just finished): drives the tracker, map and result.
+    private(set) var race: RaceSimulation?
+
     private(set) var pitUntil: Date?
     private(set) var pitStopUsed = false
 
@@ -74,6 +77,10 @@ final class SessionController {
     /// Called when the five lights go out: shield on, session running.
     func lightsOut() async {
         guard case .lightsSequence(let pass) = phase else { return }
+        // Ask first: any system prompt here would otherwise eat session time.
+        await blocking.requestAuthorizationIfNeeded()
+        await NotificationService.requestAuthorization()
+        guard case .lightsSequence = phase else { return }
         let startDate = Date.now
         flagCountThisSession = 0
 
@@ -88,8 +95,6 @@ final class SessionController {
             lapSeconds: pass.circuit.lapSeconds
         ))
 
-        await blocking.requestAuthorizationIfNeeded()
-        await NotificationService.requestAuthorization()
         blocking.activateShield(until: startDate.addingTimeInterval(pass.durationSeconds))
         if isPro { liveActivity.start(pass: pass, startDate: startDate) }
         beginRacing(pass: pass, startDate: startDate)
@@ -145,6 +150,7 @@ final class SessionController {
             flagCountThisSession += 1
             // Race Control theatre (flags on the Live Activity) is Pro-only.
             guard isPro else { return }
+            NotificationService.scheduleFlagAlerts()
             let yellowDeadline = Date.now.addingTimeInterval(AppConfig.flagGraceSeconds)
             let redDeadline = yellowDeadline.addingTimeInterval(AppConfig.redFlagGraceSeconds)
 
@@ -162,6 +168,7 @@ final class SessionController {
         case .active:
             if awaySince != nil {
                 awaySince = nil
+                NotificationService.cancelFlagAlerts()
                 Task { await liveActivity.resolveOnForeground() }
             }
             tick()
@@ -222,8 +229,21 @@ final class SessionController {
     // MARK: - Internals
 
     private func beginRacing(pass: PassDetails, startDate: Date) {
+        race = makeRace(pass: pass, startDate: startDate)
         phase = .racing(pass, startDate: startDate)
         scheduleTimers(pass: pass, startDate: startDate)
+    }
+
+    /// Seeded from the start time, so every race is a fresh roll of the dice
+    /// but a relaunch mid-session resumes the same one.
+    private func makeRace(pass: PassDetails, startDate: Date) -> RaceSimulation {
+        RaceSimulation(
+            circuitID: pass.circuit.id,
+            seed: Int(startDate.timeIntervalSince1970) &* 1009 &+ pass.sessionNumber,
+            duration: pass.durationSeconds,
+            laps: pass.totalLaps,
+            upgrades: GarageStore.shared.upgrades
+        )
     }
 
     private func scheduleTimers(pass: PassDetails, startDate: Date) {
@@ -248,7 +268,7 @@ final class SessionController {
 
     private func updateLiveActivityLap(pass: PassDetails, startDate: Date) {
         let elapsed = Date.now.timeIntervalSince(startDate)
-        let lap = min(pass.totalLaps, Int(elapsed / pass.circuit.lapSeconds) + 1)
+        let lap = race?.userLap(at: elapsed) ?? 1
         Task {
             await liveActivity.updateLap(lap, pass: pass, startDate: startDate)
         }
@@ -287,12 +307,19 @@ final class SessionController {
             flagCount: flagCountThisSession
         )
         flagCountThisSession = 0
+        // Finished while the app was dead: roll the race we never saw.
+        if race == nil { race = makeRace(pass: pass, startDate: startDate) }
+        if result == .finished, let race {
+            let points = RacePoints(race: race)
+            GarageStore.shared.award(points)
+            record.points = points.total
+            record.finishPosition = race.userPosition(at: race.duration)
+        }
         modelContext?.insert(record)
         try? modelContext?.save()
 
         if result == .finished {
             Haptics.success()
-            // Track completed races for win-bonus in the tracker
             let count = UserDefaults.standard.integer(forKey: "completedRaceCount")
             UserDefaults.standard.set(count + 1, forKey: "completedRaceCount")
         } else {

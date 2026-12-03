@@ -145,6 +145,11 @@ Circuit outlines are derived from the
 [f1-circuits](https://github.com/bacinger/f1-circuits) GeoJSON dataset
 (MIT © Tomislav Bacinger), simplified and normalised at build time.
 
+Lap times, pit-lane times and field spread are derived from
+[F1DB](https://github.com/f1db/f1db) race results, 2022–2026
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Race outcomes are
+random.
+
 ## A note on trademarks
 
 Grid is a fan-flavoured *theme*, not an F1 product. It uses no F1 / Formula 1

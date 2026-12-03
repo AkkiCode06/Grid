@@ -1,4 +1,5 @@
 import SwiftUI
+import StoreKit
 
 /// A "you just hit a wall" context passed to the paywall when the user taps a
 /// Pro-gated feature. Personalises the hero headline with loss-aversion copy.
@@ -68,8 +69,7 @@ struct OnboardingPaywallView: View {
     var lock: PaywallLock? = nil
 
     @State private var selectedPlan: Plan = .yearly
-    @State private var showPromo = false
-    @State private var promoCode = ""
+    @State private var showOfferCodeSheet = false
     @State private var purchasing = false
 
     private enum Plan { case yearly, monthly }
@@ -91,12 +91,15 @@ struct OnboardingPaywallView: View {
         }
     }
 
-    private func redeem() {
-        #if DEBUG
-        StoreService.shared.debugSetFullAccess(true)
-        #endif
-        Haptics.success()
-        onSubscribe()
+    /// Apple's offer-code sheet does the redeeming; we only unlock once
+    /// StoreKit actually reports the entitlement.
+    private func offerCodeRedeemed() {
+        Task {
+            await StoreService.shared.restorePurchases()
+            await MainActor.run {
+                if StoreService.shared.hasFullAccess { Haptics.success(); onSubscribe() }
+            }
+        }
     }
 
     private let values: [String] = [
@@ -126,6 +129,9 @@ struct OnboardingPaywallView: View {
             closeButton
         }
         .background(Theme.background)
+        .offerCodeRedemption(isPresented: $showOfferCodeSheet) { result in
+            if case .success = result { offerCodeRedeemed() }
+        }
     }
 
     // MARK: - Backdrop
@@ -158,6 +164,7 @@ struct OnboardingPaywallView: View {
             Text(eyebrow)
                 .font(.gilroy(12, .black)).kerning(3)
                 .foregroundStyle(Theme.raceRed)
+                .shadow(color: .black.opacity(0.8), radius: 6)
                 .padding(.bottom, 8)
 
             Text(headline)
@@ -289,28 +296,10 @@ struct OnboardingPaywallView: View {
 
     private var legalRow: some View {
         VStack(spacing: 10) {
-            if showPromo {
-                HStack(spacing: 10) {
-                    Image(systemName: "gift.fill").font(.system(size: 12)).foregroundStyle(Theme.raceRed)
-                    TextField("Enter code", text: $promoCode)
-                        .font(.gilroy(13, .semiBold))
-                        .foregroundStyle(.white)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.characters)
-                    Button(action: redeem) {
-                        Text("REDEEM").font(.gilroy(12, .bold))
-                            .foregroundStyle(promoCode.isEmpty ? .white.opacity(0.3) : Theme.raceRed)
-                    }
-                    .disabled(promoCode.isEmpty)
-                }
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-            }
-
             HStack(spacing: 14) {
-                Button(showPromo ? "Hide code" : "Have a promo code?") {
+                Button("Have a promo code?") {
                     Haptics.impact(.light)
-                    withAnimation(.snappy) { showPromo.toggle() }
+                    showOfferCodeSheet = true
                 }
                 Text("·")
                 Button("Restore") {
@@ -321,8 +310,14 @@ struct OnboardingPaywallView: View {
                         }
                     }
                 }
-                Text("·"); Text("Terms"); Text("·"); Text("Privacy")
+                Text("·")
+                Link("Terms", destination: AppConfig.termsURL)
+                if let privacyURL = AppConfig.privacyURL {
+                    Text("·")
+                    Link("Privacy", destination: privacyURL)
+                }
             }
+            .tint(.white.opacity(0.4))
             .font(.gilroy(11, .medium))
             .foregroundStyle(.white.opacity(0.4))
         }

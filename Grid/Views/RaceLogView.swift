@@ -68,6 +68,11 @@ private struct RaceLogRow: View {
                 Text("\(record.startDate.formatted(date: .abbreviated, time: .shortened)) • \(record.completedLaps)/\(record.totalLaps) LAPS")
                     .font(.telemetry(9))
                     .foregroundStyle(Theme.textTertiary)
+                if record.points > 0 {
+                    Text("P\(record.finishPosition) • +\(record.points) PTS")
+                        .font(.gilroy(11, .heavy))
+                        .foregroundStyle(Theme.gold)
+                }
             }
 
             Spacer()

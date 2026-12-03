@@ -17,11 +17,11 @@ struct PassStudioDemoView: View {
     }
 
     private let steps: [Step] = [
-        Step(caption: "Recolour the card") { $0.accentHex = "1F6FEB"; $0.inkHex = "F5F5F7" },
-        Step(caption: "Switch the finish") { $0.texture = .gloss },
+        Step(caption: "Recolour the card") { $0.accentHex = "1F6FEB" },
+        Step(caption: "Switch the finish") { $0.texture = .carbon },
         Step(caption: "Go holographic") { $0.texture = .holographic; $0.accentHex = "E5006E" },
-        Step(caption: "Rename the print") { $0.roleText = "PRO"; $0.roleFont = .heavy },
-        Step(caption: "Tint the flourish") { $0.foilHex = "36E2FF"; $0.scriptText = "Member" },
+        Step(caption: "Rename the headline") { $0.headline = "Race Day" },
+        Step(caption: "Tint the sticker") { $0.foilHex = "36E2FF" },
         Step(caption: "Colour the track") { $0.trackHex = "FFC300" },
         Step(caption: "Endless combinations") { $0 = PassTheme() },
     ]

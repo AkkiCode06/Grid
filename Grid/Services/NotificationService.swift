@@ -9,8 +9,9 @@ enum NotificationService {
     private static let yellowID = "grid.flag.yellow"
     private static let redID = "grid.flag.red"
 
-    static let yellowDelay: TimeInterval = 15
-    static let redDelay: TimeInterval = 120
+    // Same deadlines the Live Activity shows, so the two never disagree.
+    static let yellowDelay = AppConfig.flagGraceSeconds
+    static let redDelay = AppConfig.flagGraceSeconds + AppConfig.redFlagGraceSeconds
 
     static func requestAuthorization() async {
         _ = try? await UNUserNotificationCenter.current()
